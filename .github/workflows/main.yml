@@ -13,13 +13,41 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Finds the project even if the files were uploaded inside a folder or as a .zip
+      - name: Locate project
+        id: loc
+        run: |
+          if [ -z "$(find . -name project.yml -not -path './.git/*' | head -n 1)" ]; then
+            ZIP=$(find . -iname '*dextune*.zip' -not -path './.git/*' | head -n 1)
+            if [ -n "$ZIP" ]; then echo "Unzipping $ZIP"; unzip -oq "$ZIP" -d unzipped_src; fi
+          fi
+          SPEC=$(find . -name project.yml -not -path './.git/*' | head -n 1)
+          echo "Files in the repository:"
+          find . -maxdepth 3 -not -path './.git/*' -not -path './.git' | sort | head -n 80
+          if [ -z "$SPEC" ]; then
+            echo "::error::project.yml not found. Upload the UNZIPPED files of DEXTUNE-iOS-Lite (project.yml, DexTune folder, .github folder) to the repository."
+            exit 1
+          fi
+          DIR=$(dirname "$SPEC")
+          if [ ! -d "$DIR/DexTune" ]; then
+            echo "::error::The DexTune source folder is missing next to project.yml ($DIR)."
+            exit 1
+          fi
+          echo "Project folder: $DIR"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
       - name: Generate Xcode project
-        run: xcodegen generate
+        working-directory: ${{ steps.loc.outputs.dir }}
+        run: |
+          mkdir -p Config
+          xcodegen --version
+          xcodegen generate --spec project.yml
 
       - name: Build (no code signing)
+        working-directory: ${{ steps.loc.outputs.dir }}
         run: |
           set -o pipefail
           xcodebuild \
@@ -35,6 +63,7 @@ jobs:
             clean build 2>&1 | tee build.log | tail -n 60
 
       - name: Package .ipa
+        working-directory: ${{ steps.loc.outputs.dir }}
         run: |
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           echo "App bundle: $APP"
@@ -51,7 +80,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: DEXTUNE-ipa
-          path: DexTune.ipa
+          path: ${{ steps.loc.outputs.dir }}/DexTune.ipa
           if-no-files-found: error
 
       - name: Upload build log (if something failed)
@@ -59,4 +88,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-log
-          path: build.log
+          path: ${{ steps.loc.outputs.dir }}/build.log
+          if-no-files-found: ignore
