@@ -1,0 +1,62 @@
+name: Build DEXTUNE iOS (.ipa)
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (no code signing)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project DexTune.xcodeproj \
+            -scheme DexTune \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build 2>&1 | tee build.log | tail -n 60
+
+      - name: Package .ipa
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "App bundle: $APP"
+          test -d "$APP"
+          # optional pseudo-signature (helps TrollStore / some sideload tools); never fails the build
+          brew install ldid >/dev/null 2>&1 && ldid -S "$APP/DexTune" || true
+          rm -rf Payload DexTune.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry DexTune.ipa Payload
+          ls -lh DexTune.ipa
+
+      - name: Upload .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: DEXTUNE-ipa
+          path: DexTune.ipa
+          if-no-files-found: error
+
+      - name: Upload build log (if something failed)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
