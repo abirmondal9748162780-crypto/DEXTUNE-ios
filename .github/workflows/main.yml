@@ -46,9 +46,7 @@ jobs:
           fi
           if [ -f DexTune/Core/AudioFx.swift ]; then
             sed -i '' 's/Unmanaged<MTAudioProcessingTap>?/MTAudioProcessingTap?/g' DexTune/Core/AudioFx.swift
-            sed -i '' 's/tapRef?\.takeRetainedValue()/tapRef/g' DexTune/Core/AudioFx.swift
-            sed -i '' 's/tapRef!\.takeRetainedValue()/tapRef!/g' DexTune/Core/AudioFx.swift
-            sed -i '' 's/tapRef\.takeRetainedValue()/tapRef/g' DexTune/Core/AudioFx.swift
+            sed -i '' 's/\.takeRetainedValue()//g' DexTune/Core/AudioFx.swift
           fi
 
       - name: Install XcodeGen
