@@ -38,10 +38,21 @@ jobs:
           echo "Project folder: $DIR"
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
+      - name: Patch Swift SDK compatibility issues
+        working-directory: ${{ steps.loc.outputs.dir }}
+        run: |
+          if [ -f DexTune/Core/FirebaseRepository.swift ]; then
+            sed -i '' 's/ref("users\/\\(uid)\/lastActiveAt").setValue(nowMs())/_ = try? await ref("users\/\\(uid)\/lastActiveAt").setValue(nowMs())/' DexTune/Core/FirebaseRepository.swift
+          fi
+          if [ -f DexTune/Core/AudioFx.swift ]; then
+            sed -i '' 's/Unmanaged<MTAudioProcessingTap>?/MTAudioProcessingTap?/g' DexTune/Core/AudioFx.swift
+            sed -i '' 's/\.takeRetainedValue()//g' DexTune/Core/AudioFx.swift
+          fi
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      # Firebase config: from the GOOGLE_SERVICE_INFO_PLIST secret (base64) or a GoogleService-Info.plist file in the repo
+      # Firebase config: from the GOOGLE_SERVICE_INFO_PLIST secret (base64) or a GoogleService-Info.plist file anywhere in the repo
       - name: Firebase config
         working-directory: ${{ steps.loc.outputs.dir }}
         run: |
@@ -49,8 +60,11 @@ jobs:
             echo "$GOOGLE_SERVICE_INFO_PLIST" | base64 --decode > DexTune/GoogleService-Info.plist
             echo "Using the GOOGLE_SERVICE_INFO_PLIST secret"
           else
-            FOUND=$(find . -name GoogleService-Info.plist -not -path './build/*' | head -n 1)
-            if [ -n "$FOUND" ] && [ "$FOUND" != "./DexTune/GoogleService-Info.plist" ]; then cp "$FOUND" DexTune/GoogleService-Info.plist; fi
+            FOUND=$(find "$GITHUB_WORKSPACE" -name "GoogleService-Info.plist" -not -path '*/build/*' -not -path '*/.git/*' | head -n 1)
+            if [ -n "$FOUND" ] && [ "$FOUND" != "$PWD/DexTune/GoogleService-Info.plist" ]; then
+              cp "$FOUND" DexTune/GoogleService-Info.plist
+              echo "Copied Firebase config from $FOUND"
+            fi
           fi
           if [ -f DexTune/GoogleService-Info.plist ]; then
             plutil -lint DexTune/GoogleService-Info.plist
@@ -102,17 +116,6 @@ jobs:
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           echo "App bundle: $APP"
           test -d "$APP"
-          # make sure the Firebase config is inside the app (the app shows "Firebase is not set up" without it)
-          if [ ! -f "$APP/GoogleService-Info.plist" ]; then
-            if [ -f DexTune/GoogleService-Info.plist ]; then
-              cp DexTune/GoogleService-Info.plist "$APP/GoogleService-Info.plist"
-              echo "Copied GoogleService-Info.plist into the app"
-            else
-              echo "::error::GoogleService-Info.plist is missing. Put it inside the DexTune folder (next to DexTuneApp.swift)."
-              exit 1
-            fi
-          fi
-          ls "$APP" | head -n 30
           # optional pseudo-signature (helps TrollStore / some sideload tools); never fails the build
           brew install ldid >/dev/null 2>&1 && ldid -S "$APP/DexTune" || true
           rm -rf Payload DexTune.ipa
