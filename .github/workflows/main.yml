@@ -8,7 +8,9 @@ on:
 jobs:
   build-ipa:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env:
+      GOOGLE_SERVICE_INFO_PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,7 +27,7 @@ jobs:
           echo "Files in the repository:"
           find . -maxdepth 3 -not -path './.git/*' -not -path './.git' | sort | head -n 80
           if [ -z "$SPEC" ]; then
-            echo "::error::project.yml not found. Upload the UNZIPPED files of DEXTUNE-iOS-Lite (project.yml, DexTune folder, .github folder) to the repository."
+            echo "::error::project.yml not found. Upload the UNZIPPED files of DEXTUNE-iOS (project.yml, DexTune folder, .github folder) to the repository."
             exit 1
           fi
           DIR=$(dirname "$SPEC")
@@ -39,12 +41,44 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      # Firebase config: from the GOOGLE_SERVICE_INFO_PLIST secret (base64) or a GoogleService-Info.plist file in the repo
+      - name: Firebase config
+        working-directory: ${{ steps.loc.outputs.dir }}
+        run: |
+          if [ -n "$GOOGLE_SERVICE_INFO_PLIST" ]; then
+            echo "$GOOGLE_SERVICE_INFO_PLIST" | base64 --decode > DexTune/GoogleService-Info.plist
+            echo "Using the GOOGLE_SERVICE_INFO_PLIST secret"
+          else
+            FOUND=$(find . -name GoogleService-Info.plist -not -path './build/*' | head -n 1)
+            if [ -n "$FOUND" ] && [ "$FOUND" != "./DexTune/GoogleService-Info.plist" ]; then cp "$FOUND" DexTune/GoogleService-Info.plist; fi
+          fi
+          if [ -f DexTune/GoogleService-Info.plist ]; then
+            plutil -lint DexTune/GoogleService-Info.plist
+            echo "Firebase config found"
+          else
+            echo "::warning::GoogleService-Info.plist not found. The app will open but show 'Firebase is not set up'."
+          fi
+
       - name: Generate Xcode project
         working-directory: ${{ steps.loc.outputs.dir }}
         run: |
           mkdir -p Config
           xcodegen --version
           xcodegen generate --spec project.yml
+          # Google Sign-In needs the REVERSED_CLIENT_ID as a URL scheme
+          if [ -f DexTune/GoogleService-Info.plist ]; then
+            REV=$(/usr/libexec/PlistBuddy -c "Print :REVERSED_CLIENT_ID" DexTune/GoogleService-Info.plist 2>/dev/null || true)
+            if [ -n "$REV" ]; then
+              sed -i '' "s/REVERSED_CLIENT_ID_PLACEHOLDER/$REV/" Config/Info.plist
+              echo "Google Sign-In URL scheme set"
+            else
+              echo "::warning::REVERSED_CLIENT_ID missing in plist. Enable Google sign-in in Firebase and download the plist again."
+            fi
+          fi
+
+      - name: Resolve packages
+        working-directory: ${{ steps.loc.outputs.dir }}
+        run: xcodebuild -resolvePackageDependencies -project DexTune.xcodeproj -scheme DexTune
 
       - name: Build (no code signing)
         working-directory: ${{ steps.loc.outputs.dir }}
