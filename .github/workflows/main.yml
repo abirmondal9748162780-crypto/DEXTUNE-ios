@@ -38,6 +38,13 @@ jobs:
           echo "Project folder: $DIR"
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
+      - name: Patch Firebase async call
+        working-directory: ${{ steps.loc.outputs.dir }}
+        run: |
+          if [ -f DexTune/Core/FirebaseRepository.swift ]; then
+            sed -i '' 's/ref("users\/\\(uid)\/lastActiveAt").setValue(nowMs())/try? await ref("users\/\\(uid)\/lastActiveAt").setValue(nowMs())/' DexTune/Core/FirebaseRepository.swift
+          fi
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
