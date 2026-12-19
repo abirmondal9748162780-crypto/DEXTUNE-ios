@@ -38,11 +38,17 @@ jobs:
           echo "Project folder: $DIR"
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
-      - name: Patch Firebase async call
+      - name: Patch Swift SDK compatibility issues
         working-directory: ${{ steps.loc.outputs.dir }}
         run: |
           if [ -f DexTune/Core/FirebaseRepository.swift ]; then
-            sed -i '' 's/ref("users\/\\(uid)\/lastActiveAt").setValue(nowMs())/try? await ref("users\/\\(uid)\/lastActiveAt").setValue(nowMs())/' DexTune/Core/FirebaseRepository.swift
+            sed -i '' 's/ref("users\/\\(uid)\/lastActiveAt").setValue(nowMs())/_ = try? await ref("users\/\\(uid)\/lastActiveAt").setValue(nowMs())/' DexTune/Core/FirebaseRepository.swift
+          fi
+          if [ -f DexTune/Core/AudioFx.swift ]; then
+            sed -i '' 's/Unmanaged<MTAudioProcessingTap>?/MTAudioProcessingTap?/g' DexTune/Core/AudioFx.swift
+            sed -i '' 's/tapRef?\.takeRetainedValue()/tapRef/g' DexTune/Core/AudioFx.swift
+            sed -i '' 's/tapRef!\.takeRetainedValue()/tapRef!/g' DexTune/Core/AudioFx.swift
+            sed -i '' 's/tapRef\.takeRetainedValue()/tapRef/g' DexTune/Core/AudioFx.swift
           fi
 
       - name: Install XcodeGen
