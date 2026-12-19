@@ -52,7 +52,7 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      # Firebase config: from the GOOGLE_SERVICE_INFO_PLIST secret (base64) or a GoogleService-Info.plist file in the repo
+      # Firebase config: from the GOOGLE_SERVICE_INFO_PLIST secret (base64) or a GoogleService-Info.plist file anywhere in the repo
       - name: Firebase config
         working-directory: ${{ steps.loc.outputs.dir }}
         run: |
@@ -60,8 +60,11 @@ jobs:
             echo "$GOOGLE_SERVICE_INFO_PLIST" | base64 --decode > DexTune/GoogleService-Info.plist
             echo "Using the GOOGLE_SERVICE_INFO_PLIST secret"
           else
-            FOUND=$(find . -name GoogleService-Info.plist -not -path './build/*' | head -n 1)
-            if [ -n "$FOUND" ] && [ "$FOUND" != "./DexTune/GoogleService-Info.plist" ]; then cp "$FOUND" DexTune/GoogleService-Info.plist; fi
+            FOUND=$(find "$GITHUB_WORKSPACE" -name "GoogleService-Info.plist" -not -path '*/build/*' -not -path '*/.git/*' | head -n 1)
+            if [ -n "$FOUND" ] && [ "$FOUND" != "$PWD/DexTune/GoogleService-Info.plist" ]; then
+              cp "$FOUND" DexTune/GoogleService-Info.plist
+              echo "Copied Firebase config from $FOUND"
+            fi
           fi
           if [ -f DexTune/GoogleService-Info.plist ]; then
             plutil -lint DexTune/GoogleService-Info.plist
